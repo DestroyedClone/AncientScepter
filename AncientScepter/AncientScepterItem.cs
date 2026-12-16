@@ -839,7 +839,8 @@ namespace AncientScepter
                 case UnusedMode.Keep:
                     return false;
                 case UnusedMode.Metamorphosis:
-                    return !RunArtifactManager.instance.IsArtifactEnabled(RoR2Content.Artifacts.randomSurvivorOnRespawnArtifactDef);
+                    //Inventories change outside a run too (minions dying as the run ends); no run, no artifacts
+                    return !(RunArtifactManager.instance && RunArtifactManager.instance.IsArtifactEnabled(RoR2Content.Artifacts.randomSurvivorOnRespawnArtifactDef));
             }
         }
 

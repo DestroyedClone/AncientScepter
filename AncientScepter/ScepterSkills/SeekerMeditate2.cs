@@ -51,54 +51,49 @@ namespace AncientScepter
             // On.EntityStates.Seeker.Meditate.OnEnter += Meditate_OnEnter;
             On.EntityStates.Seeker.Meditate.CalculateBlastEffectScale += Meditate_CalculateBlastEffectScale;
             On.RoR2.SeekerController.Start += SeekerController_Start;
-            On.RoR2.SeekerController.CmdIncrementChakraGate += SeekerController_CmdIncrementChakraGate;
+            On.RoR2.SeekerController.IncrementChakraGateServer += SeekerController_IncrementChakraGateServer;
             // On.RoR2.SeekerController.CmdTriggerHealPulse += SeekerController_CmdTriggerHealPulse; // this is just unneccesary lol
         }
 
-        // also handling palm strike:
-        private void SeekerController_CmdIncrementChakraGate(On.RoR2.SeekerController.orig_CmdIncrementChakraGate orig, SeekerController self)
+        // also handling palm strike. Hooks the server method because Palm Blast calls it directly, not through CmdIncrementChakraGate.
+        // Same as vanilla IncrementChakraGateServer with the cap raised from 7 to 13.
+        private void SeekerController_IncrementChakraGateServer(On.RoR2.SeekerController.orig_IncrementChakraGateServer orig, SeekerController self)
         {
-            if (self.characterBody.skillLocator.GetSkill(targetSlot)?.skillDef == myDef || self.characterBody.skillLocator.GetSkill(targetSlot)?.skillDef == SeekerPalmBlast2.skillDef)
+            SkillDef skillDef = self.characterBody.skillLocator.GetSkill(targetSlot)?.skillDef;
+            if (NetworkServer.active && (skillDef == myDef || skillDef == SeekerPalmBlast2.skillDef))
             {
-                if (self.characterBody.master.seekerChakraGate < 13)
+                CharacterMaster master = self.characterBody.master;
+                if (master.seekerChakraGate < 13)
                 {
-                    self.characterBody.master.seekerChakraGate++;
+                    master.seekerChakraGate++;
                 }
-
-                if (self.specialSkillSlot.baseSkill == self.meditateSkillDef || self.specialSkillSlot == myDef)
+                if (skillDef == SeekerPalmBlast2.skillDef)
                 {
-                    self.UnlockGateEffects(self.characterBody.master.seekerChakraGate);
+                    EffectManager.SpawnEffect(master.seekerChakraGate >= 7 ? self.palmBlastChakra7SuccessEffectPrefab : self.palmBlastSuccessEffectPrefab, new EffectData
+                    {
+                        origin = self.characterBody.corePosition
+                    }, true);
                 }
-                else if (self.specialSkillSlot.baseSkill == self.palmBlastSkillDef || self.specialSkillSlot == SeekerPalmBlast2.skillDef)
-                {
-                    self.UnlockPalmBlastEffects(self.characterBody.master.seekerChakraGate);
-                }
-
+                self.UnlockGateEffects(master.seekerChakraGate);
                 return;
             }
-
             orig(self);
         }
 
         // again, contains palm strike, too:
         private void SeekerController_Start(On.RoR2.SeekerController.orig_Start orig, SeekerController self)
         {
-            if (NetworkServer.active)
+            SkillDef skillDef = self.characterBody.skillLocator.GetSkill(targetSlot)?.skillDef;
+            if (NetworkServer.active && self.characterBody.master.seekerChakraGate > 0 && (skillDef == myDef || skillDef == SeekerPalmBlast2.skillDef))
             {
-                if (self.characterBody.master.seekerChakraGate > 0 && (self.characterBody.skillLocator.GetSkill(targetSlot)?.skillDef == myDef || self.characterBody.skillLocator.GetSkill(targetSlot)?.skillDef == SeekerPalmBlast2.skillDef))
+                for (int chakraAmount = 1; chakraAmount <= self.characterBody.master.seekerChakraGate && chakraAmount <= 13; chakraAmount++)
                 {
-                    for (int chakraAmount = 1; chakraAmount <= self.characterBody.master.seekerChakraGate; chakraAmount++)
-                    {
-                        if (chakraAmount < 13)
-                        {
-                            self.characterBody.AddBuff(DLC2Content.Buffs.ChakraBuff);
-                        }
-                    }
-
-                    self.RpcSetPedalsValue(self.characterBody.master.seekerChakraGate);
-                    return;
+                    self.characterBody.AddBuff(DLC2Content.Buffs.ChakraBuff);
                 }
+                self.CallRpcSetPedalsValue(self.characterBody.master.seekerChakraGate);
+                return;
             }
+            orig(self);
         }
 
         private float Meditate_CalculateBlastEffectScale(On.EntityStates.Seeker.Meditate.orig_CalculateBlastEffectScale orig, EntityStates.Seeker.Meditate self, int chakraAmount)
@@ -125,7 +120,7 @@ namespace AncientScepter
 
             On.EntityStates.Seeker.Meditate.CalculateBlastEffectScale -= Meditate_CalculateBlastEffectScale;
             On.RoR2.SeekerController.Start -= SeekerController_Start;
-            On.RoR2.SeekerController.CmdIncrementChakraGate -= SeekerController_CmdIncrementChakraGate;
+            On.RoR2.SeekerController.IncrementChakraGateServer -= SeekerController_IncrementChakraGateServer;
         }
     }
 }
