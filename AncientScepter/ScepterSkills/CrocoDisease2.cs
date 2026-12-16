@@ -70,7 +70,8 @@ namespace AncientScepter
         private void On_LightningOrbArrival(On.RoR2.Orbs.LightningOrb.orig_OnArrival orig, LightningOrb self)
         {
             orig(self);
-            if (self.lightningType != LightningOrb.LightningType.CrocoDisease || self.attacker?.GetComponent<CharacterBody>().skillLocator.GetSkill(targetSlot)?.skillDef != myDef) return;
+            //attacker can be destroyed mid-bounce (Acrid died), which ?. doesn't catch
+            if (self.lightningType != LightningOrb.LightningType.CrocoDisease || !self.attacker || !self.attacker.TryGetComponent(out CharacterBody attackerBody) || attackerBody.skillLocator?.GetSkill(targetSlot)?.skillDef != myDef) return;
             if (!self.target || !self.target.healthComponent) return;
 
             var cpt = self.target.healthComponent.gameObject.GetComponentInChildren<DiseaseWard>()?.gameObject;

@@ -18,6 +18,10 @@ namespace AncientScepter
             {
                 BetterUICompatInit();
             }
+            if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("droppod.lookingglass"))
+            {
+                LookingGlassCompat.Init();
+            }
         }
 
         public static void BetterUICompatInit()

@@ -1,4 +1,6 @@
-﻿using R2API;
+﻿using Mono.Cecil.Cil;
+using MonoMod.Cil;
+using R2API;
 using RoR2;
 using RoR2.Projectile;
 using RoR2.Skills;
@@ -49,7 +51,7 @@ namespace AncientScepter
 
         internal override void LoadBehavior()
         {
-            On.EntityStates.Chef.Glaze.FireGrenade += Glaze_FireGrenade;
+            IL.EntityStates.Chef.Glaze.FireGrenade += IL_Glaze_FireGrenade;
             On.RoR2.GlobalEventManager.OnHitEnemy += GlobalEventManager_OnHitEnemy;
             On.EntityStates.Chef.Glaze.OnEnter += Glaze_OnEnter;
         }
@@ -82,76 +84,27 @@ namespace AncientScepter
             }
         }
 
-        private void Glaze_FireGrenade(On.EntityStates.Chef.Glaze.orig_FireGrenade orig, EntityStates.Chef.Glaze self, string targetMuzzle)
+        // Only the damage type differs from vanilla (BypassOneShotProtection marks it for GlobalEventManager_OnHitEnemy),
+        // so swap just that instead of copying FireGrenade, which broke when 1.5.1 removed Glaze.projectileRay.
+        private void IL_Glaze_FireGrenade(ILContext il)
         {
-            if (self.outer.commonComponents.characterBody.skillLocator.GetSkill(targetSlot)?.skillDef == myDef)
+            ILCursor c = new ILCursor(il);
+            if (c.TryGotoNext(x => x.MatchStfld<FireProjectileInfo>(nameof(FireProjectileInfo.damageTypeOverride))))
             {
-                Util.PlaySound(EntityStates.Chef.Glaze.attackSoundString, self.gameObject);
-                self.projectileRay = self.GetAimRay();
-                if (self.modelTransform)
+                c.Emit(OpCodes.Ldarg_0);
+                c.EmitDelegate<Func<DamageTypeCombo?, EntityStates.Chef.Glaze, DamageTypeCombo?>>((damageType, self) =>
                 {
-                    ChildLocator childLocator = self.modelTransform.GetComponent<ChildLocator>();
-                    if (childLocator)
+                    if (self.characterBody && self.characterBody.skillLocator.GetSkill(targetSlot)?.skillDef == myDef)
                     {
-                        Transform muzzleTransform = childLocator.FindChild(targetMuzzle);
-                        if (muzzleTransform)
-                        {
-                            {
-                                self.projectileRay.origin = muzzleTransform.position;
-                            }
-                        }
+                        return new DamageTypeCombo(DamageType.BypassOneShotProtection, DamageTypeExtended.Generic, DamageSource.Special);
                     }
-                }
-                self.AddRecoil(-1f * EntityStates.Chef.Glaze.recoilAmplitude, -2f * EntityStates.Chef.Glaze.recoilAmplitude, -1f * EntityStates.Chef.Glaze.recoilAmplitude, 1f * EntityStates.Chef.Glaze.recoilAmplitude);
-                if (EntityStates.Chef.Glaze.effectPrefab)
-                {
-                    EffectManager.SimpleMuzzleFlash(EntityStates.Chef.Glaze.effectPrefab, self.gameObject, targetMuzzle, false);
-                }
-
-                if (self.isAuthority)
-                {
-                    float deviation;
-                    float roll;
-
-                    if (self.grenadeCount < 3)
-                    {
-                        deviation = 0f;
-                        roll = 0f;
-                    }
-                    else
-                    {
-                        deviation = UnityEngine.Random.Range(0f, self.characterBody.spreadBloomAngle + EntityStates.Chef.Glaze.xDeviationSpread);
-                        roll = UnityEngine.Random.Range(0.0f, 360.0f);
-                    }
-
-                    Vector3 up = Vector3.up;
-                    Vector3 right = Vector3.Cross(up, self.projectileRay.direction);
-                    Vector3 spreadVecXZ = Quaternion.Euler(0.0f, 0.0f, roll) * (Quaternion.Euler(deviation, 0.0f, 0.0f) * Vector3.forward);
-                    float spreadVecY = spreadVecXZ.y;
-                    spreadVecXZ.y = 0f;
-                    float yawChange = (Mathf.Atan2(spreadVecXZ.z, spreadVecXZ.x) * Mathf.Rad2Deg - 90.0f);
-                    float pitchChange = (Mathf.Atan2(spreadVecY, spreadVecXZ.magnitude) * Mathf.Rad2Deg + EntityStates.Chef.Glaze.arcAngle);
-                    var projectileDirection = Quaternion.AngleAxis(yawChange, up) * (Quaternion.AngleAxis(pitchChange, right) * self.projectileRay.direction);
-
-                    FireProjectileInfo fireProjectileInfo = new FireProjectileInfo { };
-                    fireProjectileInfo.projectilePrefab = EntityStates.Chef.Glaze.projectilePrefab;
-                    fireProjectileInfo.position = self.projectileRay.origin;
-                    fireProjectileInfo.rotation = Util.QuaternionSafeLookRotation(projectileDirection);
-                    fireProjectileInfo.owner = self.gameObject;
-                    fireProjectileInfo.damage = self.damageStat * EntityStates.Chef.Glaze.damageCoefficient;
-                    fireProjectileInfo.force = 0f;
-                    fireProjectileInfo.crit = Util.CheckRoll(self.critStat, self.characterBody.master);
-                    // stupid hack bc idr how to assign a custom dmg type to a projectile ^^'
-                    fireProjectileInfo.damageTypeOverride = new DamageTypeCombo(DamageType.BypassOneShotProtection, DamageTypeExtended.Generic, DamageSource.Special);
-
-                    ProjectileManager.instance.FireProjectile(fireProjectileInfo);
-                }
-                self.characterBody.AddSpreadBloom(EntityStates.Chef.Glaze.spreadBloomValue);
-
-                return;
+                    return damageType;
+                });
             }
-
-            orig(self, targetMuzzle);
+            else
+            {
+                AncientScepterMain._logger.LogError("ChefGlaze2: IL hook on Glaze.FireGrenade failed, Lacquer will act like vanilla Glaze.");
+            }
         }
 
         internal override void UnloadBehavior()
